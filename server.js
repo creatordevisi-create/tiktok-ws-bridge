@@ -45,6 +45,7 @@ function connectToTikTok(username) {
     broadcast({
       event: 'chat',
       user: data.nickname,
+      uniqueId: data.uniqueId,
       avatar: data.profilePictureUrl,
       comment: data.comment
     });
@@ -55,6 +56,7 @@ function connectToTikTok(username) {
     broadcast({
       event: 'gift',
       user: data.nickname,
+      uniqueId: data.uniqueId,
       avatar: data.profilePictureUrl,
       name: data.giftName,
       giftName: data.giftName
@@ -64,7 +66,18 @@ function connectToTikTok(username) {
   tiktokConnection.on('member', (data) => {
     broadcast({
       event: 'join',
-      user: data.nickname
+      user: data.nickname,
+      uniqueId: data.uniqueId,
+      avatar: data.profilePictureUrl
+    });
+  });
+
+  tiktokConnection.on('follow', (data) => {
+    broadcast({
+      event: 'follow',
+      user: data.nickname,
+      uniqueId: data.uniqueId,
+      avatar: data.profilePictureUrl
     });
   });
 
@@ -72,33 +85,23 @@ function connectToTikTok(username) {
     broadcast({
       event: 'like',
       user: data.nickname,
-      likeCount: data.likeCount,
-      totalLikeCount: data.totalLikeCount
-    });
-  });
-
-  tiktokConnection.on('roomUser', (data) => {
-    broadcast({
-      event: 'roomUser',
-      viewerCount: data.viewerCount
+      uniqueId: data.uniqueId,
+      avatar: data.profilePictureUrl,
+      likeCount: data.likeCount
     });
   });
 }
 
 wss.on('connection', (ws) => {
-  console.log('Aplikasi DenzLiveStudio terhubung ke WebSocket.');
-
+  console.log('Klien terhubung ke WebSocket Bridge');
   ws.on('message', (message) => {
     try {
-      const data = JSON.parse(message.toString());
-      if (data.action === 'connect' && data.username) {
-        connectToTikTok(data.username);
-      } else if (data.action === 'disconnect' && tiktokConnection) {
-        tiktokConnection.disconnect();
-        tiktokConnection = null;
+      const msg = JSON.parse(message);
+      if (msg.action === 'connect' && msg.username) {
+        connectToTikTok(msg.username);
       }
     } catch (e) {
-      console.error('Format pesan tidak valid:', e);
+      console.error('Pesan tidak valid:', e);
     }
   });
 });
