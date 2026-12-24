@@ -24,9 +24,24 @@ function sendJson(ws, payload) {
   }
 }
 
+function extractUser(data = {}) {
+  const userObj = data.user || {};
+  const uniqueId = data.uniqueId || userObj.uniqueId || data.username || '';
+  const nickname = data.nickname || userObj.nickname || uniqueId || 'Penonton';
+  const profilePictureUrl =
+    data.profilePictureUrl ||
+    userObj.profilePictureUrl ||
+    data.avatarUrl ||
+    (userObj.avatarThumb?.urlList && userObj.avatarThumb.urlList[0]) ||
+    '';
+  return { uniqueId, nickname, profilePictureUrl };
+}
+
 wss.on('connection', (ws) => {
   console.log('Klien terhubung ke WebSocket Bridge');
   let tiktokConnection = null;
+  let currentUsername = '';
+  let isConnecting = false;
 
   const cleanupTikTok = () => {
     if (tiktokConnection) {
@@ -37,6 +52,8 @@ wss.on('connection', (ws) => {
       }
       tiktokConnection = null;
     }
+    currentUsername = '';
+    isConnecting = false;
   };
 
   ws.on('message', async (raw) => {
@@ -48,14 +65,12 @@ wss.on('connection', (ws) => {
       return;
     }
 
-    // Menangani perintah disconnect
     if (msg.type === 'disconnect' || msg.action === 'disconnect') {
       cleanupTikTok();
       sendJson(ws, { type: 'status', status: 'disconnected', message: 'Koneksi TikTok diputus' });
       return;
     }
 
-    // Menangani perintah connect
     const rawUsername = msg.username || msg.uniqueId || '';
     const username = rawUsername.replace(/^@/, '').trim();
 
@@ -64,7 +79,15 @@ wss.on('connection', (ws) => {
       return;
     }
 
+    if (isConnecting && currentUsername === username) {
+      console.log(`Sedang menghubungkan ke @${username}, abaikan permintaan ganda.`);
+      return;
+    }
+
     cleanupTikTok();
+    currentUsername = username;
+    isConnecting = true;
+
     console.log(`Mencoba terhubung ke live @${username} | SIGN_API_KEY: ${SIGN_API_KEY ? 'TERPASANG' : 'KOSONG'}`);
     sendJson(ws, { type: 'status', status: 'connecting', message: `Menghubungkan ke @${username}...` });
 
@@ -77,23 +100,43 @@ wss.on('connection', (ws) => {
       options.signApiKey = SIGN_API_KEY;
     }
 
-    tiktokConnection = new TikTokLiveConnection(username, options);
+    const conn = new TikTokLiveConnection(username, options);
+    tiktokConnection = conn;
 
-    tiktokConnection.on('chat', (data) => {
+    conn.on('chat', (data) => {
+      const { uniqueId, nickname, profilePictureUrl } = extractUser(data);
+      const comment = data.comment || data.text || data.content || '';
+      console.log(`CHAT [@${uniqueId} / ${nickname}]: ${comment}`);
       sendJson(ws, {
         type: 'chat',
-        username: data.uniqueId,
-        nickname: data.nickname,
-        comment: data.comment,
-        profilePictureUrl: data.profilePictureUrl
+        uniqueId,
+        username: uniqueId,
+        nickname,
+        comment,
+        profilePictureUrl
       });
     });
 
-    tiktokConnection.on('gift', (data) => {
+    conn.on('member', (data) => {
+      const { uniqueId, nickname, profilePictureUrl } = extractUser(data);
+      console.log(`JOIN [@${uniqueId} / ${nickname}]`);
+      sendJson(ws, {
+        type: 'member',
+        uniqueId,
+        username: uniqueId,
+        nickname,
+        profilePictureUrl
+      });
+    });
+
+    conn.on('gift', (data) => {
+      const { uniqueId, nickname, profilePictureUrl } = extractUser(data);
       sendJson(ws, {
         type: 'gift',
-        username: data.uniqueId,
-        nickname: data.nickname,
+        uniqueId,
+        username: uniqueId,
+        nickname,
+        profilePictureUrl,
         giftId: data.giftId,
         giftName: data.giftName,
         diamondCount: data.diamondCount,
@@ -102,35 +145,34 @@ wss.on('connection', (ws) => {
       });
     });
 
-    tiktokConnection.on('like', (data) => {
+    conn.on('like', (data) => {
+      const { uniqueId, nickname, profilePictureUrl } = extractUser(data);
       sendJson(ws, {
         type: 'like',
-        username: data.uniqueId,
-        nickname: data.nickname,
+        uniqueId,
+        username: uniqueId,
+        nickname,
+        profilePictureUrl,
         likeCount: data.likeCount,
         totalLikeCount: data.totalLikeCount
       });
     });
 
-    tiktokConnection.on('member', (data) => {
-      sendJson(ws, {
-        type: 'member',
-        username: data.uniqueId,
-        nickname: data.nickname
-      });
+    conn.on('disconnected', () => {
+      if (tiktokConnection === conn) {
+        isConnecting = false;
+        sendJson(ws, { type: 'status', status: 'disconnected', message: `Terputus dari live @${username}` });
+      }
     });
 
-    tiktokConnection.on('disconnected', () => {
-      sendJson(ws, { type: 'status', status: 'disconnected', message: `Terputus dari live @${username}` });
-    });
-
-    tiktokConnection.on('error', (err) => {
+    conn.on('error', (err) => {
       console.error('TikTok error:', err?.message || err);
       sendJson(ws, { type: 'error', message: err?.message || String(err) });
     });
 
     try {
-      const state = await tiktokConnection.connect();
+      const state = await conn.connect();
+      isConnecting = false;
       console.log(`Terhubung ke live @${username} (roomId: ${state.roomId})`);
       sendJson(ws, {
         type: 'connected',
@@ -140,6 +182,7 @@ wss.on('connection', (ws) => {
         message: `Terhubung ke live @${username} (roomId: ${state.roomId})`
       });
     } catch (err) {
+      isConnecting = false;
       const errMsg = err?.message || String(err);
       console.error(`Gagal terhubung ke TikTok (@${username}):`, errMsg);
       sendJson(ws, {
