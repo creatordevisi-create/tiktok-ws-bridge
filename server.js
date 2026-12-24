@@ -130,7 +130,7 @@ wss.on('connection', (ws) => {
           tiktokConnection.disconnect();
           tiktokConnection = null;
         }
-        sendToClient({ type:        sendToClient({ type: 'status', connected: false });
+      sendToClient({ type: 'status', connected: false });
       }
     } catch (err) {
       console.error('Pesan tidak valid:', err);
