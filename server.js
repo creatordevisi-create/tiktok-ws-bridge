@@ -158,6 +158,14 @@ wss.on('connection', (ws) => {
       });
     });
 
+    conn.on('roomUser', (data) => {
+      const viewerCount = data.viewerCount ?? data.total ?? 0;
+      sendJson(ws, {
+        type: 'roomUser',
+        viewerCount
+      });
+    });
+
     conn.on('disconnected', () => {
       if (tiktokConnection === conn) {
         isConnecting = false;
@@ -173,12 +181,17 @@ wss.on('connection', (ws) => {
     try {
       const state = await conn.connect();
       isConnecting = false;
+      const hostAvatarUrl =
+        state?.roomInfo?.owner?.avatar_thumb?.url_list?.[0] ||
+        state?.roomInfo?.owner?.avatar_large?.url_list?.[0] ||
+        '';
       console.log(`Terhubung ke live @${username} (roomId: ${state.roomId})`);
       sendJson(ws, {
         type: 'connected',
         status: 'connected',
         username,
         roomId: state.roomId,
+        hostAvatarUrl,
         message: `Terhubung ke live @${username} (roomId: ${state.roomId})`
       });
     } catch (err) {
