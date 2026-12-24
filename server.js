@@ -130,4 +130,24 @@ wss.on('connection', (ws) => {
           tiktokConnection.disconnect();
           tiktokConnection = null;
         }
-        sendToClient({ type:
+        sendToClient({ type:        sendToClient({ type: 'status', connected: false });
+      }
+    } catch (err) {
+      console.error('Pesan tidak valid:', err);
+    }
+  });
+
+  ws.on('close', () => {
+    console.log('Klien terputus dari WebSocket Bridge');
+    if (tiktokConnection) {
+      try {
+        tiktokConnection.disconnect();
+      } catch (e) {}
+      tiktokConnection = null;
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`Server berjalan di port ${PORT}`);
+});
